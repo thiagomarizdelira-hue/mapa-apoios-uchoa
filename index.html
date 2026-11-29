@@ -144,7 +144,14 @@ svg.map { display: block; width: 100%; height: 100%; }
 .em-more[open] summary { margin-bottom: 8px; }
 #candbar .search { max-width: 380px; }
 .cand-head { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; padding: 12px; background: var(--surface-2); border-radius: 8px; }
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.kpis button.kz { text-align: left; border: 1px solid rgba(251,113,133,.35); background: rgba(251,113,133,.08); border-radius: 8px; padding: 8px 10px; color: var(--fg); cursor: pointer; }
+.kpis button.kz b { display: block; font-family: 'Sora', sans-serif; font-size: 18px; color: var(--danger); }
+.kpis button.kz span { font-size: 11px; color: var(--muted); }
+.zchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.zchips button { border: 1px solid rgba(251,113,133,.35); background: rgba(251,113,133,.08); color: var(--fg); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.zchips button:hover { background: rgba(251,113,133,.2); }
+.zchips small { color: var(--muted); font-size: 10px; margin-left: 4px; }
 .kpis div { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
 .kpis b { display: block; font-family: 'Sora', sans-serif; font-size: 18px; }
 .kpis span { font-size: 11px; color: var(--muted); }
@@ -360,6 +367,7 @@ tbody tr:hover { background: rgba(52, 211, 153, .07); }
           <button type="button" id="cm-v" aria-pressed="true">Nº de votos</button>
           <button type="button" id="cm-p" aria-pressed="false">% da cidade</button>
         </div>
+        <button class="btn" type="button" id="czero" aria-pressed="false">Destacar cidades sem voto</button>
       </div>
       <div class="subbar" id="embar" hidden>
         <label for="emper">Período<select id="emper"></select></label>
@@ -493,7 +501,7 @@ function emStateTotals() { const o = {}; for (const id in EM.mun) for (const r o
 function emDepStats(sq) { let v = 0, n = 0; const idx = EM.autores.map((a, i) => a.sq === sq ? i : -1).filter(i => i >= 0); if (!idx.length) return null; for (const id in EM.mun) { let s = 0; for (const r of emRows(id)) if (idx.includes(r.a)) s += r.v; if (s > 0) { v += s; n++; } } return { v, n }; }
 const TIPOS = ['Apoio declarado', 'Parceria / emenda', 'Aliança partidária', 'Em negociação', 'Levantamento abr/2025 (preliminar)'];
 
-const state = { cand: '', cmetric: 'v', emper: '2023-2026', emaut: '', emdest: 'pref', oppdep: '', afocus: null, vlevel: 'mun', vdep: '', vfocus: null, ig: {}, apoios: [], mode: 'partido', mun: null, dep: null, tab: 'mun', canWrite: null, db: null, live: false, loadErr: '' };
+const state = { cand: '', cmetric: 'v', czero: false, emper: '2023-2026', emaut: '', emdest: 'pref', oppdep: '', afocus: null, vlevel: 'mun', vdep: '', vfocus: null, ig: {}, apoios: [], mode: 'partido', mun: null, dep: null, tab: 'mun', canWrite: null, db: null, live: false, loadErr: '' };
 
 const $ = s => document.querySelector(s);
 const useCap = name => { try { return Promise.resolve(window.claude?.use?.(name) ?? null).catch(() => null); } catch { return Promise.resolve(null); } };
@@ -666,7 +674,7 @@ function paintMap() {
         else { const sh = pct((VOT.eleitosPorMun[m.id] || [])[i] || 0, o.total); fill = sh < 2 ? 'var(--surface-2)' : `var(--heat-${sh < 5 ? 1 : sh < 10 ? 2 : sh < 20 ? 3 : 4})`; } }
     }
     else if (state.mode === 'em') fill = emHeat(emSum(m.id));
-    else if (state.mode === 'cand') { if (!state.cand) fill = 'var(--land)'; else { const v = candVal(state.cand, m.id), b = cb || (cb = candBins(state.cand)); fill = v <= 0 ? 'var(--land)' : `var(--heat-${v < b[0] ? 1 : v < b[1] ? 2 : v < b[2] ? 3 : 4})`; focusOff = v <= 0; } }
+    else if (state.mode === 'cand') { if (!state.cand) fill = 'var(--land)'; else { const v = candVal(state.cand, m.id), b = cb || (cb = candBins(state.cand)); fill = v <= 0 ? (state.czero ? 'var(--danger)' : 'var(--land)') : `var(--heat-${v < b[0] ? 1 : v < b[1] ? 2 : v < b[2] ? 3 : 4})`; focusOff = state.czero ? v > 0 : v <= 0; } }
     else { const ap = apoioPrincipal(byMun[m.id]); fill = !ap.ids.length ? 'var(--land)' : ap.ids.length > 1 ? 'url(#multi)' : candColor(ap.ids[0]);
       prelimFill = ap.prelim; if (state.afocus) focusOff = !ap.all.includes(state.afocus); }
     if (depMuns) fill = depMuns.has(m.id) ? 'var(--sun)' : 'var(--land)';
@@ -710,8 +718,8 @@ function paintLegend() {
     if (!state.cand) html = `<span class="hint">Digite o nome de um deputado ou candidato a deputado federal na busca acima para ver em quais cidades ele teve voto e quantos.</span>`;
     else { const c = candInfo(state.cand), b = candBins(state.cand), vv = candVotes(state.cand), n = Object.keys(vv).length;
       const lab = [`menos de ${candFmt(b[0])}`, `${candFmt(b[0])}–${candFmt(b[1])}`, `${candFmt(b[1])}–${candFmt(b[2])}`, `${candFmt(b[2])} ou mais`];
-      html = lab.map((t, k) => `<span><i style="background:var(--heat-${k + 1})"></i>${t}</span>`).join('') + `<span><i style="background:var(--land)"></i>nenhum voto</span>`
-        + `<span class="hint"><b>${esc(c?.nome)}</b> (${esc(c?.partido)}${isEl(state.cand) ? ', eleito' : ', não eleito'}): <b>${fmtN(c?.votosPE)}</b> votos em ${n} de 185 cidades. ${state.cmetric === 'p' ? 'Cor = % dos votos nominais da cidade.' : 'Cor = número de votos.'} A lista completa está na aba Votos.</span>`; }
+      html = lab.map((t, k) => `<span><i style="background:var(--heat-${k + 1})"></i>${t}</span>`).join('') + `<span><i style="background:${state.czero ? 'var(--danger)' : 'var(--land)'}"></i>nenhum voto <span class="mono">${MUN.length - n}</span></span>`
+        + `<span class="hint"><b>${esc(c?.nome)}</b> (${esc(c?.partido)}${isEl(state.cand) ? ', eleito' : ', não eleito'}): <b>${fmtN(c?.votosPE)}</b> votos em ${n} de 185 cidades; <b>${MUN.length - n} sem nenhum voto</b>. ${state.cmetric === 'p' ? 'Cor = % dos votos nominais da cidade.' : 'Cor = número de votos.'} A lista completa está na aba Votos.</span>`; }
   } else if (state.mode === 'em') {
     const tots = emStateTotals(), sum = Object.values(tots).reduce((a, b) => a + b, 0);
     const top = Object.entries(tots).sort((a, b) => b[1] - a[1]).slice(0, 8);
@@ -776,6 +784,7 @@ candq.addEventListener('keydown', e => { if (!chits.length) return; if (e.key ==
 candres.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pickCand(b.dataset.sq); });
 document.addEventListener('click', e => { if (!e.target.closest('#candbar .search')) candres.hidden = true; });
 function pickCand(sq) { state.cand = sq; candq.value = candInfo(sq)?.nome || ''; chits = []; candres.hidden = true; candq.blur(); if (state.tab !== 'vot') setTab('vot'); else renderAll(); }
+$('#czero').addEventListener('click', () => { state.czero = !state.czero; $('#czero').setAttribute('aria-pressed', state.czero); paintMap(); });
 for (const k of ['v', 'p']) $('#cm-' + k).addEventListener('click', () => { state.cmetric = k; for (const j of ['v', 'p']) $('#cm-' + j).setAttribute('aria-pressed', j === k); renderAll(); });
 $('#oppdep').addEventListener('change', e => { state.oppdep = e.target.value; renderAll(); });
 $('#vdep').addEventListener('change', e => { state.vdep = e.target.value; state.vfocus = null; renderAll(); });
@@ -1004,12 +1013,13 @@ function renderVot() {
   const c = candInfo(state.cand), vv = candVotes(state.cand);
   const rows = MUN.map(m => ({ m, v: vv[m.id] || 0, t: VOT.municipios[m.id]?.total || 0 })).filter(r => r.v > 0).sort((a, b) => b.v - a.v);
   const tot = c?.votosPE || rows.reduce((s, r) => s + r.v, 0), max = rows[0]?.v || 1;
+  const zero = MUN.filter(m => !(vv[m.id] > 0)).sort((a, b) => a.nome.localeCompare(b.nome));
   const pos = id => { const e = VOT.municipios[id]; if (!e) return ''; const i = e.top.findIndex(x => x[0] === state.cand); return i >= 0 ? i + 1 : ''; };
   const first = rows.filter(r => pos(r.m.id) === 1).length;
   const regs = {}; rows.forEach(r => regs[r.m.regiao] = (regs[r.m.regiao] || 0) + r.v);
   const shown = votAll ? rows : rows.slice(0, 40);
   P.innerHTML = `<div class="cand-head"><div class="avatar" style="background:${pcolor(c?.partido)}">${esc(c?.numero || '')}</div><div style="min-width:0"><div class="eyebrow">Deputado federal 2026</div><div class="name" style="font-weight:700;font-size:16px">${esc(c?.nome)} <span class="pill"><i style="background:${pcolor(c?.partido)}"></i>${esc(c?.partido)}</span>${isEl(state.cand) ? '<span class="badge-e">eleito</span>' : '<span class="badge-ne">não eleito</span>'}</div></div></div>
-    <div class="kpis"><div><b>${fmtN(tot)}</b><span>votos em PE</span></div><div><b>${rows.length}</b><span>cidades com voto</span></div><div><b>${first}</b><span>cidades em 1º lugar</span></div></div>
+    <div class="kpis"><div><b>${fmtN(tot)}</b><span>votos em PE</span></div><div><b>${rows.length}</b><span>cidades com voto</span></div><div><b>${first}</b><span>cidades em 1º lugar</span></div><button type="button" class="kz" id="vot-zero-k"><b>${zero.length}</b><span>cidades sem nenhum voto${zero.length ? ' · ver lista' : ''}</span></button></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" id="vot-clear">Escolher outro</button><button class="btn" type="button" id="vot-csv">Baixar CSV</button><span class="msg" id="vot-msg"></span></div>
     <div class="sup"><h3>Por região imediata</h3>${Object.entries(regs).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([r, v]) => `<div class="em-row"><span class="who">${esc(r)}</span><span class="v">${fmtN(v)} · ${fmtP(pct(v, tot))}</span><span class="track"><i style="width:${v / Math.max(...Object.values(regs)) * 100}%;background:var(--grad)"></i></span></div>`).join('')}</div>
     <div class="sup"><h3>Votos por cidade <span class="mono" style="color:var(--muted)">${rows.length}</span></h3>
@@ -1017,13 +1027,18 @@ function renderVot() {
     ${shown.map((r, i) => `<tr data-id="${r.m.id}"><td class="num">${i + 1}</td><td><b>${esc(r.m.nome)}</b></td><td class="num">${fmtN(r.v)}</td><td class="num">${fmtP(pct(r.v, r.t))}</td><td class="num">${pos(r.m.id) ? pos(r.m.id) + 'º' : '—'}</td><td class="bar"><i style="width:${Math.max(2, r.v / max * 100)}%"></i></td></tr>`).join('')}
     </tbody></table></div>
     ${rows.length > 40 ? `<button class="btn ghost" type="button" id="vot-all">${votAll ? 'Mostrar só as 40 primeiras' : `Mostrar todas as ${rows.length} cidades`}</button>` : ''}
-    <p class="note">Votos nominais válidos para deputado federal em 4/10/2026 (TSE). Posição = colocação do candidato na cidade (só aparece se ficou entre os 5 primeiros). Clique numa cidade para vê-la no mapa.</p></div>`;
+    <p class="note">Votos nominais válidos para deputado federal em 4/10/2026 (TSE). Posição = colocação do candidato na cidade (só aparece se ficou entre os 5 primeiros). Clique numa cidade para vê-la no mapa.</p></div>
+    <div class="sup" id="vot-zero"><h3>Cidades sem nenhum voto <span class="mono" style="color:var(--danger)">${zero.length}</span></h3>
+    ${zero.length ? `<div class="zchips">${zero.map(m => `<button type="button" data-zid="${m.id}">${esc(m.nome)}<small>${esc(m.regiao)}</small></button>`).join('')}</div>
+      <p class="note">Cidades onde ${esc(c?.nome)} não recebeu nenhum voto nominal. Use "Destacar cidades sem voto", acima do mapa, para vê-las em vermelho.</p>` : `<div class="empty">${esc(c?.nome)} teve voto em todas as 185 cidades.</div>`}</div>`;
   P.querySelectorAll('tbody tr').forEach(tr => tr.addEventListener('click', () => zoomToMun(tr.dataset.id)));
+  P.querySelectorAll('[data-zid]').forEach(b => b.addEventListener('click', () => zoomToMun(b.dataset.zid)));
+  $('#vot-zero-k').addEventListener('click', () => { $('#vot-zero').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); if (zero.length && !state.czero) $('#czero')?.click(); });
   $('#vot-all')?.addEventListener('click', () => { votAll = !votAll; renderVot(); });
   $('#vot-clear').addEventListener('click', () => { state.cand = ''; candq.value = ''; renderAll(); if (state.mode === 'cand') candq.focus(); });
   $('#vot-csv').addEventListener('click', async () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, msg = $('#vot-msg'); msg.className = 'msg';
-    const text = '\ufeff' + [['Candidato', 'Partido', 'Município', 'Região imediata', 'Votos', '% dos votos da cidade', 'Posição na cidade'].map(q).join(';'), ...rows.map(r => [c?.nome, c?.partido, r.m.nome, r.m.regiao, r.v, pct(r.v, r.t).toFixed(2).replace('.', ','), pos(r.m.id)].map(q).join(';'))].join('\r\n');
+    const text = '\ufeff' + [['Candidato', 'Partido', 'Município', 'Região imediata', 'Votos', '% dos votos da cidade', 'Posição na cidade'].map(q).join(';'), ...rows.map(r => [c?.nome, c?.partido, r.m.nome, r.m.regiao, r.v, pct(r.v, r.t).toFixed(2).replace('.', ','), pos(r.m.id)].map(q).join(';')), ...zero.map(m => [c?.nome, c?.partido, m.nome, m.regiao, 0, '0,00', ''].map(q).join(';'))].join('\r\n');
     const dl = await useCap('downloads');
     if (dl) { try { await dl.save({ filename: 'votos-' + nrm(c?.nome).replace(/[^a-z0-9]+/g, '-') + '.csv', data: new Blob([text], { type: 'text/csv' }) }); msg.textContent = 'Arquivo pronto.'; msg.classList.add('ok'); return; } catch { } }
     try { await navigator.clipboard.writeText(text); msg.textContent = 'Copiei a tabela; cole numa planilha.'; msg.classList.add('ok'); } catch { msg.textContent = 'Não foi possível baixar nem copiar.'; msg.classList.add('err'); }
